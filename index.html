@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>コマンド選択式テキストRPG プロトタイプ</title>
+<title>選択肢分岐対応 コマンド選択式テキストRPG</title>
 <style>
   :root {
     --bg-color: #121417;
@@ -13,6 +13,7 @@
     --accent-color: #58a6ff;
     --danger-color: #f85149;
     --heal-color: #3fb950;
+    --warn-color: #d29922;
   }
 
   body {
@@ -27,16 +28,17 @@
 
   .game-container {
     width: 100%;
-    max-width: 600px;
+    max-width: 620px;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
 
-  /* ステータスバー */
   .status-bar {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
+    gap: 8px;
     background: var(--panel-color);
     border: 1px solid var(--border-color);
     border-radius: 8px;
@@ -47,7 +49,6 @@
   .hp-value { color: var(--heal-color); }
   .hp-low { color: var(--danger-color); }
 
-  /* メッセージログ領域 */
   .log-window {
     height: 320px;
     background: var(--panel-color);
@@ -69,8 +70,8 @@
   .log-system { color: #8b949e; font-size: 0.9em; }
   .log-damage { color: var(--danger-color); }
   .log-heal { color: var(--heal-color); }
+  .log-warn { color: var(--warn-color); }
 
-  /* コマンドボタン領域 */
   .command-panel {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -83,10 +84,11 @@
     border: 1px solid var(--border-color);
     border-radius: 8px;
     padding: 14px;
-    font-size: 1rem;
+    font-size: 0.95rem;
     font-weight: bold;
     cursor: pointer;
     transition: background 0.15s, border-color 0.15s;
+    text-align: center;
   }
 
   button:hover:not(:disabled) {
@@ -94,41 +96,95 @@
     border-color: var(--accent-color);
   }
 
-  button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
   .btn-full {
     grid-column: span 2;
+  }
+
+  .choice-sub {
+    display: block;
+    font-size: 0.8em;
+    font-weight: normal;
+    color: #9da7b3;
+    margin-top: 4px;
   }
 </style>
 </head>
 <body>
 
 <div class="game-container">
-  <!-- ステータス表示 -->
   <div class="status-bar">
     <div>進行度: <span id="stat-step">0</span> / 10</div>
     <div>HP: <span id="stat-hp" class="hp-value">30</span> / <span id="stat-max-hp">30</span></div>
     <div>攻撃力: <span id="stat-atk">5</span></div>
+    <div>器用: <span id="stat-dex">5</span></div>
   </div>
 
-  <!-- テキストログ -->
   <div id="log-window" class="log-window"></div>
-
-  <!-- コマンドボタン -->
   <div id="command-panel" class="command-panel"></div>
 </div>
 
 <script>
   // ==========================================
-  // 1. データ定義（ここを増やすだけで拡張できる）
+  // 1. データ定義（選択肢・確率判定付きイベント）
   // ==========================================
   const GOAL_STEP = 10;
 
-  // 探索イベント一覧
   const EVENTS = [
+    {
+      type: "choice",
+      text: "蔦に覆われた『古びた宝箱』がある。鍵穴には微かな毒針の気配がする。",
+      choices: [
+        {
+          label: "鍵をこじ開ける",
+          // 器用さに応じて成功率を動的に計算（基本60% + 器用×2%）
+          getRate: (state) => Math.min(95, 60 + state.dex * 2),
+          onSuccess: (state) => {
+            addLog("器用に罠をかわし、宝箱を開けた！鋭い刃物（攻撃力 +2、器用 +1）を手に入れた。", "log-heal");
+            state.atk += 2;
+            state.dex += 1;
+          },
+          onFailure: (state) => {
+            addLog("鍵穴の毒針が作動してしまった！", "log-warn");
+            damagePlayer(7);
+          }
+        },
+        {
+          label: "無視して進む",
+          getRate: () => 100,
+          onSuccess: () => {
+            addLog("無用な危険を避け、静かに先へ進んだ。", "log-system");
+          }
+        }
+      ]
+    },
+    {
+      type: "choice",
+      text: "崖の途中に『光るキノコ』が生えている。食べれば力を得られそうだが、毒の可能性もある。",
+      choices: [
+        {
+          label: "食べてみる",
+          getRate: () => 65,
+          onSuccess: (state) => {
+            addLog("不思議な力がみなぎる！（最大HP +5、HP +10、攻撃力 +1）", "log-heal");
+            state.maxHp += 5;
+            state.hp = Math.min(state.maxHp, state.hp + 10);
+            state.atk += 1;
+          },
+          onFailure: (state) => {
+            addLog("激しい腹痛に襲われた！", "log-warn");
+            damagePlayer(6);
+          }
+        },
+        {
+          label: "採集して器用さを磨く",
+          getRate: () => 100,
+          onSuccess: (state) => {
+            addLog("慎重に観察して持ち帰った。手先の感覚が研ぎ澄まされた。（器用 +2）", "log-heal");
+            state.dex += 2;
+          }
+        }
+      ]
+    },
     {
       type: "battle",
       text: "茂みから『野生のオオカミ』が飛び出してきた！",
@@ -136,23 +192,13 @@
     },
     {
       type: "battle",
-      text: "古びた石碑の陰に『武装したゴブリン』が潜んでいた！",
+      text: "古びた石碑の陰に『ゴブリン』が潜んでいた！",
       enemy: { name: "ゴブリン", hp: 16, atk: 5 }
     },
     {
-      type: "treasure",
-      text: "朽ちた宝箱を見つけた。中には研がれた短剣が入っていた！（攻撃力 +2）",
-      effect: (state) => { state.atk += 2; }
-    },
-    {
       type: "heal",
-      text: "澄んだ湧き水を見つけた。喉を潤して体力が回復した。（HP +8）",
+      text: "澄んだ湧き水を見つけた。喉を潤して体力が回復した。",
       effect: (state) => { healPlayer(8); }
-    },
-    {
-      type: "trap",
-      text: "足元の落とし穴に気づかず踏み抜いた！（HP -5）",
-      effect: (state) => { damagePlayer(5); }
     },
     {
       type: "nothing",
@@ -161,7 +207,7 @@
   ];
 
   // ==========================================
-  // 2. ゲーム状態（State）
+  // 2. ゲーム状態
   // ==========================================
   let state = {};
 
@@ -171,12 +217,14 @@
       hp: 30,
       maxHp: 30,
       atk: 5,
-      mode: "explore", // "explore" | "battle" | "gameover" | "clear"
-      currentEnemy: null
+      dex: 5,
+      mode: "explore", // "explore" | "choice" | "battle" | "gameover" | "clear"
+      currentEnemy: null,
+      currentChoices: []
     };
 
     document.getElementById("log-window").innerHTML = "";
-    addLog("未知の森の入り口に立った。まずは10歩先の遺跡を目指そう。", "log-system");
+    addLog("未知の森の入り口に立った。10歩先の遺跡を目指そう。", "log-system");
     updateUI();
   }
 
@@ -194,17 +242,44 @@
       return;
     }
 
-    // ランダムにイベントを1つ抽選
     const ev = EVENTS[Math.floor(Math.random() * EVENTS.length)];
     addLog(ev.text);
 
-    if (ev.type === "battle") {
+    if (ev.type === "choice") {
+      state.mode = "choice";
+      state.currentChoices = ev.choices;
+    } else if (ev.type === "battle") {
       state.mode = "battle";
-      // 敵データをコピーしてセット
       state.currentEnemy = { ...ev.enemy };
       addLog(`${state.currentEnemy.name}（HP: ${state.currentEnemy.hp}）と戦闘になった！`, "log-system");
     } else if (ev.effect) {
       ev.effect(state);
+    }
+
+    checkGameOver();
+    updateUI();
+  }
+
+  function selectChoice(choiceIndex) {
+    const choice = state.currentChoices[choiceIndex];
+    if (!choice) return;
+
+    const rate = choice.getRate ? choice.getRate(state) : 100;
+    const roll = Math.random() * 100;
+    const isSuccess = roll < rate;
+
+    addLog(`＞「${choice.label}」を選んだ（成功率: ${rate}%）`, "log-system");
+
+    if (isSuccess) {
+      choice.onSuccess(state);
+    } else if (choice.onFailure) {
+      choice.onFailure(state);
+    }
+
+    state.currentChoices = [];
+    // ゲームオーバーでなければ探索モードへ戻す
+    if (state.hp > 0 && state.mode === "choice") {
+      state.mode = "explore";
     }
 
     checkGameOver();
@@ -219,7 +294,6 @@
 
   function attack() {
     const enemy = state.currentEnemy;
-    // プレイヤーの攻撃（少しランダム幅を持たせる）
     const playerDmg = Math.max(1, state.atk + Math.floor(Math.random() * 3) - 1);
     enemy.hp -= playerDmg;
     addLog(`あなたの攻撃！ ${enemy.name}に ${playerDmg} のダメージ！`);
@@ -232,7 +306,6 @@
       return;
     }
 
-    // 敵の反撃
     const enemyDmg = Math.max(1, enemy.atk + Math.floor(Math.random() * 3) - 1);
     addLog(`${enemy.name}の反撃！`, "log-damage");
     damagePlayer(enemyDmg);
@@ -242,13 +315,15 @@
   }
 
   function flee() {
-    if (Math.random() < 0.6) {
-      addLog("うまく隙を突いて逃げ切った！", "log-system");
+    // 器用さに応じて逃走率を上げる（基本50% + 器用×2%）
+    const fleeRate = Math.min(90, 50 + state.dex * 2);
+    if (Math.random() * 100 < fleeRate) {
+      addLog(`うまく隙を突いて逃げ切った！（逃走率: ${fleeRate}%）`, "log-system");
       state.currentEnemy = null;
       state.mode = "explore";
     } else {
       const enemy = state.currentEnemy;
-      addLog("逃げられなかった！", "log-damage");
+      addLog(`逃げられなかった！（逃走率: ${fleeRate}%）`, "log-damage");
       damagePlayer(enemy.atk);
       checkGameOver();
     }
@@ -274,7 +349,7 @@
   }
 
   // ==========================================
-  // 4. 画面描画（UI更新）
+  // 4. 画面描画
   // ==========================================
   function addLog(text, className = "") {
     const logWindow = document.getElementById("log-window");
@@ -282,26 +357,30 @@
     entry.className = `log-entry ${className}`.trim();
     entry.textContent = text;
     logWindow.appendChild(entry);
-    // 常に最新ログへスクロール
     logWindow.scrollTop = logWindow.scrollHeight;
   }
 
   function updateUI() {
-    // ステータス数値の反映
     document.getElementById("stat-step").textContent = state.step;
     const hpEl = document.getElementById("stat-hp");
     hpEl.textContent = state.hp;
     hpEl.className = state.hp <= state.maxHp * 0.3 ? "hp-low" : "hp-value";
     document.getElementById("stat-max-hp").textContent = state.maxHp;
     document.getElementById("stat-atk").textContent = state.atk;
+    document.getElementById("stat-dex").textContent = state.dex;
 
-    // 現在のモードに応じてボタンを切り替え
     const panel = document.getElementById("command-panel");
     panel.innerHTML = "";
 
     if (state.mode === "explore") {
       createButton("奥へ進む", explore);
       createButton("休息する（HP回復）", rest);
+    } else if (state.mode === "choice") {
+      state.currentChoices.forEach((choice, idx) => {
+        const rate = choice.getRate ? choice.getRate(state) : 100;
+        const subText = rate < 100 ? `判定: 成功率 ${rate}%` : "確定行動";
+        createButton(choice.label, () => selectChoice(idx), false, subText);
+      });
     } else if (state.mode === "battle") {
       createButton(`戦う（敵HP: ${state.currentEnemy.hp}）`, attack);
       createButton("逃げる", flee);
@@ -310,15 +389,25 @@
     }
   }
 
-  function createButton(label, onClick, isFull = false) {
+  function createButton(label, onClick, isFull = false, subText = "") {
     const btn = document.createElement("button");
-    btn.textContent = label;
     if (isFull) btn.className = "btn-full";
+
+    const mainSpan = document.createElement("span");
+    mainSpan.textContent = label;
+    btn.appendChild(mainSpan);
+
+    if (subText) {
+      const subSpan = document.createElement("span");
+      subSpan.className = "choice-sub";
+      subSpan.textContent = subText;
+      btn.appendChild(subSpan);
+    }
+
     btn.onclick = onClick;
     document.getElementById("command-panel").appendChild(btn);
   }
 
-  // ゲーム開始
   initGame();
 </script>
 </body>
