@@ -3,8 +3,181 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>戦術テキストRPG プロトタイプ（JSモジュール版）</title>
-  <link rel="stylesheet" href="./style.css" />
+  <title>戦術テキストRPG プロトタイプ（単体版）</title>
+  <style>
+    :root {
+      --bg: #111418;
+      --panel: #1a1f26;
+      --panel-hover: #242b35;
+      --border: #323b48;
+      --text: #e6edf3;
+      --muted: #9da7b3;
+      --accent: #58a6ff;
+      --heal: #3fb950;
+      --warn: #d29922;
+      --danger: #f85149;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      display: flex;
+      justify-content: center;
+    }
+
+    .game-container {
+      width: 100%;
+      max-width: 680px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .status-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .status-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.95rem;
+    }
+
+    .hp-high { color: var(--heal); }
+    .hp-mid { color: var(--warn); }
+    .hp-low { color: var(--danger); }
+
+    .enemy-banner {
+      background: #231b1e;
+      border: 1px solid #6e3639;
+      border-radius: 10px;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.92rem;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .exposed-badge {
+      background: rgba(63, 185, 80, 0.18);
+      border: 1px solid var(--heal);
+      color: var(--heal);
+      border-radius: 999px;
+      padding: 2px 10px;
+      font-size: 0.8rem;
+      font-weight: bold;
+    }
+
+    .log-window {
+      height: 330px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      overflow-y: auto;
+      line-height: 1.7;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .log-entry {
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      padding-bottom: 6px;
+      white-space: pre-line;
+    }
+
+    .log-system { color: var(--muted); font-size: 0.9rem; }
+    .log-heal { color: var(--heal); }
+    .log-warn { color: var(--warn); }
+    .log-damage { color: var(--danger); }
+
+    .command-panel {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.95rem;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.05s;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--panel-hover);
+      border-color: var(--accent);
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-sub {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: normal;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .btn-span-2 {
+      grid-column: span 2;
+    }
+
+    .utility-bar {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .util-btn {
+      padding: 8px 14px;
+      font-size: 0.85rem;
+      font-weight: normal;
+    }
+
+    @media (max-width: 520px) {
+      .command-panel {
+        grid-template-columns: 1fr;
+      }
+      .btn-span-2 {
+        grid-column: span 1;
+      }
+    }
+  </style>
 </head>
 <body>
   <main class="game-container">
@@ -34,6 +207,656 @@
     </footer>
   </main>
 
-  <script type="module" src="./main.js"></script>
+  <script>
+    // ==========================================
+    // 1. マスタデータ（ルート・敵）
+    // ==========================================
+    const GOAL_PROGRESS = 10.0;
+    const MAX_BATTLE_TURNS = 10;
+    const SAVE_KEY = "tactical_text_rpg_single_v1";
+
+    const ROUTES = [
+      {
+        id: "shortcut",
+        label: "最短ルートを通る",
+        subLabel: "到達度 +2.0 / 発見されやすい（遭遇率高め）",
+        progressDelta: 2.0,
+        encounterChance: 0.78,
+        leavesCamp: false,
+        logText: "険しい近道を選び、一気に先へ進んだ。"
+      },
+      {
+        id: "safe_detour",
+        label: "遠回りして安全なルートを通る",
+        subLabel: "到達度 +1.0 / 発見されづらい（遭遇率低め）",
+        progressDelta: 1.0,
+        encounterChance: 0.30,
+        leavesCamp: false,
+        logText: "地形と茂みを活かし、遠回りの安全路を慎重に進んだ。"
+      },
+      {
+        id: "mark_trail",
+        label: "目印を残しながら進む",
+        subLabel: "到達度 +0.5 / 発見されづらい・休息ポイント設営可",
+        progressDelta: 0.5,
+        encounterChance: 0.35,
+        leavesCamp: true,
+        logText: "枝や石に目印を刻みながら進んだ。休息ポイントを確保した。"
+      }
+    ];
+
+    const ENEMIES = [
+      {
+        id: "wolf",
+        name: "野生のオオカミ",
+        hp: 15,
+        atk: 4,
+        def: 2,
+        evade: 12,
+        retreatPenalty: 1.0,
+        observeHint: "踏み込む直前に重心が後ろへ引く癖がある！",
+        ambushText: "死角から野生のオオカミが飛びかかってきた！"
+      },
+      {
+        id: "iron_beetle",
+        name: "甲殻の重装獣",
+        hp: 20,
+        atk: 5,
+        def: 7,
+        evade: 8,
+        retreatPenalty: 1.0,
+        observeHint: "厚い甲殻の継ぎ目と、攻撃直後の硬直の隙を見抜いた！",
+        ambushText: "岩陰から甲殻の重装獣が鈍い地響きとともに迫ってきた！"
+      },
+      {
+        id: "shadow_stalker",
+        name: "影の奇襲兵",
+        hp: 17,
+        atk: 6,
+        def: 4,
+        evade: 20,
+        retreatPenalty: 1.5,
+        observeHint: "フェイントの歩幅と、構えを戻す一瞬の隙を捉えた！",
+        ambushText: "気配を完全に消していた影の奇襲兵に背後を突かれた！"
+      }
+    ];
+
+    // ==========================================
+    // 2. 状態管理・セーブ／ロード
+    // ==========================================
+    function createInitialState() {
+      return {
+        progress: 0.0,
+        hp: 30,
+        maxHp: 30,
+        atk: 6,
+        dex: 5,
+        campAvailable: false,
+        // "route_select" | "spotted_choice" | "ambush" | "battle" | "gameover" | "clear"
+        mode: "route_select",
+        battleTurn: 0,
+        currentEnemy: null,
+        flags: {}
+      };
+    }
+
+    function adjustProgress(st, delta) {
+      const rounded = Math.round((st.progress + delta) * 10) / 10;
+      st.progress = Math.max(0.0, Math.min(GOAL_PROGRESS, rounded));
+      return st.progress;
+    }
+
+    function formatProgress(value) {
+      return Number(value).toFixed(1);
+    }
+
+    function saveGame(st) {
+      try {
+        const payload = {
+          version: 1,
+          savedAt: new Date().toISOString(),
+          data: {
+            progress: st.progress,
+            hp: st.hp,
+            maxHp: st.maxHp,
+            atk: st.atk,
+            dex: st.dex,
+            campAvailable: st.campAvailable,
+            flags: { ...(st.flags || {}) }
+          }
+        };
+        localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+        return { ok: true };
+      } catch (err) {
+        console.error("セーブ失敗:", err);
+        return { ok: false };
+      }
+    }
+
+    function loadGame() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && parsed.data ? parsed : null;
+      } catch (err) {
+        console.error("ロード失敗:", err);
+        return null;
+      }
+    }
+
+    // ==========================================
+    // 3. ログ・ステータス操作ヘルパー
+    // ==========================================
+    let state = createInitialState();
+
+    const helpers = {
+      addLog(text, className = "") {
+        const logWindow = document.getElementById("log-window");
+        const entry = document.createElement("div");
+        entry.className = `log-entry ${className}`.trim();
+        entry.textContent = text;
+        logWindow.appendChild(entry);
+        logWindow.scrollTop = logWindow.scrollHeight;
+      },
+      healPlayer(amount) {
+        const before = state.hp;
+        state.hp = Math.min(state.maxHp, state.hp + amount);
+        this.addLog(`HPが ${state.hp - before} 回復した（現在 ${state.hp}/${state.maxHp}）。`, "log-heal");
+      },
+      damagePlayer(amount) {
+        state.hp = Math.max(0, state.hp - amount);
+        this.addLog(`${amount} のダメージを受けた（残りHP: ${state.hp}/${state.maxHp}）。`, "log-damage");
+      }
+    };
+
+    // ==========================================
+    // 4. 遭遇・戦闘ロジック
+    // ==========================================
+    function rollEncounterType(st) {
+      const r = Math.random();
+      const spotChance = Math.min(0.55, 0.25 + st.dex * 0.02);
+      const ambushChance = 0.25;
+      if (r < spotChance) return "spotted";
+      if (r < spotChance + ambushChance) return "ambushed";
+      return "normal";
+    }
+
+    function beginBattle(st, enemyTemplate, mode = "battle") {
+      st.currentEnemy = {
+        ...enemyTemplate,
+        hp: enemyTemplate.hp,
+        maxHp: enemyTemplate.hp,
+        def: enemyTemplate.def ?? 2,
+        evade: enemyTemplate.evade ?? 10,
+        retreatPenalty: enemyTemplate.retreatPenalty ?? 1.0,
+        exposed: false
+      };
+      st.battleTurn = 1;
+      st.mode = mode;
+    }
+
+    function resolveTurnEnd(st) {
+      if (st.hp <= 0) {
+        st.mode = "gameover";
+        st.currentEnemy = null;
+        st.battleTurn = 0;
+        helpers.addLog("力尽きて倒れてしまった……（ゲームオーバー）", "log-damage");
+        return true;
+      }
+
+      if (!st.currentEnemy || st.currentEnemy.hp <= 0) {
+        const name = st.currentEnemy?.name ?? "敵";
+        helpers.addLog(`${name}を撃破した！`, "log-heal");
+        st.currentEnemy = null;
+        st.battleTurn = 0;
+        st.mode = "route_select";
+        return true;
+      }
+
+      if (st.battleTurn >= MAX_BATTLE_TURNS) {
+        helpers.addLog(
+          `戦闘は${st.battleTurn}ターンに及んだ。互いこれ以上の消耗を避け、戦場から退いた（相引き）。`,
+          "log-warn"
+        );
+        st.currentEnemy = null;
+        st.battleTurn = 0;
+        st.mode = "route_select";
+        return true;
+      }
+
+      st.battleTurn += 1;
+      return false;
+    }
+
+    function enemyAttack(st, { incomingMultiplier = 1.0 } = {}) {
+      const enemy = st.currentEnemy;
+      if (!enemy || st.hp <= 0) return 0;
+      const baseDmg = Math.max(1, enemy.atk + Math.floor(Math.random() * 3) - 1);
+      const dmg = Math.max(1, Math.round(baseDmg * incomingMultiplier));
+      helpers.addLog(`${enemy.name}の攻撃！`, "log-damage");
+      helpers.damagePlayer(dmg);
+      return dmg;
+    }
+
+    function actionAmbushGuard() {
+      helpers.addLog("奇襲に対し、咄嗟に腕と武器で受け止めた！（被ダメージ軽減）", "log-system");
+      enemyAttack(state, { incomingMultiplier: 0.55 });
+      if (state.hp > 0) {
+        state.mode = "battle";
+        state.battleTurn += 1;
+        helpers.addLog("体勢を立て直し、通常戦闘へ移行した。", "log-system");
+      } else {
+        state.mode = "gameover";
+        state.currentEnemy = null;
+        state.battleTurn = 0;
+        helpers.addLog("奇襲を耐えきれず倒れてしまった……", "log-damage");
+      }
+      render();
+    }
+
+    function actionAmbushEvade() {
+      const evadeChance = Math.min(90, 45 + state.dex * 3);
+      if (Math.random() * 100 < evadeChance) {
+        helpers.addLog(`奇襲をかわして距離を取り、そのまま戦場から離脱した！（回避率 ${evadeChance}%）`, "log-heal");
+        state.currentEnemy = null;
+        state.battleTurn = 0;
+        state.mode = "route_select";
+        render();
+        return;
+      }
+
+      helpers.addLog(`回避しきれなかった！（回避率 ${evadeChance}%）`, "log-warn");
+      enemyAttack(state, { incomingMultiplier: 1.15 });
+      if (state.hp > 0) {
+        state.mode = "battle";
+        state.battleTurn += 1;
+        helpers.addLog("踏みとどまり、通常戦闘へ移行した。", "log-system");
+      } else {
+        state.mode = "gameover";
+        state.currentEnemy = null;
+        state.battleTurn = 0;
+        helpers.addLog("力尽きて倒れてしまった……", "log-damage");
+      }
+      render();
+    }
+
+    function actionObserve() {
+      const enemy = state.currentEnemy;
+      const spotChance = Math.min(95, 65 + state.dex * 3);
+      helpers.addLog("攻撃は行わず、敵の動きと呼吸を注意深く観察した。", "log-system");
+
+      if (Math.random() * 100 < spotChance) {
+        enemy.exposed = true;
+        helpers.addLog(
+          `【隙を発見！】${enemy.observeHint}（「隙を狙って攻撃」の効果が上昇）`,
+          "log-heal"
+        );
+      } else {
+        helpers.addLog("まだ決定的な隙までは掴めなかった。", "log-system");
+      }
+
+      enemyAttack(state, { incomingMultiplier: 1.0 });
+      resolveTurnEnd(state);
+      render();
+    }
+
+    function actionAggressiveAttack() {
+      const enemy = state.currentEnemy;
+      const hasGap = Boolean(enemy.exposed);
+      const baseEvade = enemy.evade + enemy.def * 4;
+      const evadeChance = Math.min(80, Math.max(5, hasGap ? baseEvade * 0.45 : baseEvade));
+      const hits = hasGap ? 3 : 2;
+      const powerMult = hasGap ? 1.45 : 1.05;
+      let totalDmg = 0;
+      let landed = 0;
+
+      helpers.addLog(
+        hasGap
+          ? `見抜いた隙を狙って猛攻！（${hits}回攻撃・強化中）`
+          : `踏み込んで積極的に攻撃！（${hits}回攻撃・守備が高い敵には避けられやすい）`,
+        "log-system"
+      );
+
+      for (let i = 0; i < hits; i++) {
+        if (Math.random() * 100 < evadeChance) {
+          helpers.addLog(`  ${i + 1}撃目：${enemy.name}にかわされた！（回避率目安 ${Math.round(evadeChance)}%）`, "log-warn");
+          continue;
+        }
+        const dmg = Math.max(1, Math.round((state.atk * 0.65 * powerMult) + (Math.random() * 2 - 1)));
+        enemy.hp -= dmg;
+        totalDmg += dmg;
+        landed += 1;
+        helpers.addLog(`  ${i + 1}撃目：${dmg} のダメージ！`, "log-heal");
+        if (enemy.hp <= 0) break;
+      }
+
+      if (hasGap) enemy.exposed = false;
+
+      if (landed === 0) {
+        helpers.addLog("攻撃をすべて避けられてしまった！", "log-warn");
+      } else {
+        helpers.addLog(`合計 ${totalDmg} ダメージを与えた。`, "log-heal");
+      }
+
+      if (enemy.hp > 0) {
+        enemyAttack(state, { incomingMultiplier: 1.35 });
+      }
+
+      resolveTurnEnd(state);
+      render();
+    }
+
+    function actionDefensiveCounter() {
+      const enemy = state.currentEnemy;
+      const observedGap = Boolean(enemy.exposed);
+      helpers.addLog("守りを固め、敵の攻撃を待ち構えた。", "log-system");
+
+      enemyAttack(state, { incomingMultiplier: 0.35 });
+      if (state.hp <= 0) {
+        resolveTurnEnd(state);
+        render();
+        return;
+      }
+
+      const counterMult = observedGap ? 1.55 : 0.65;
+      const counterDmg = Math.max(1, Math.round(state.atk * counterMult));
+      enemy.hp -= counterDmg;
+
+      if (observedGap) {
+        enemy.exposed = false;
+        helpers.addLog(
+          `観察で掴んだ隙を突き、1撃で鋭い反撃！${enemy.name}に ${counterDmg} のダメージ！`,
+          "log-heal"
+        );
+      } else {
+        helpers.addLog(
+          `守りの体勢から1撃の反撃。${enemy.name}に ${counterDmg} のダメージ。`,
+          "log-system"
+        );
+      }
+
+      resolveTurnEnd(state);
+      render();
+    }
+
+    function actionFlee() {
+      const enemy = state.currentEnemy;
+      const penalty = enemy?.retreatPenalty ?? 1.0;
+      const fleeChance = Math.min(90, 50 + state.dex * 3);
+
+      if (Math.random() * 100 < fleeChance) {
+        const before = state.progress;
+        const after = adjustProgress(state, -penalty);
+        const diff = Math.round((before - after) * 10) / 10;
+        helpers.addLog(
+          `距離を取って逃走に成功！到達度が ${diff} 減少した（現在 ${formatProgress(state.progress)}）。`,
+          "log-warn"
+        );
+        state.currentEnemy = null;
+        state.battleTurn = 0;
+        state.mode = "route_select";
+        render();
+        return;
+      }
+
+      helpers.addLog(`逃げ切れなかった！（逃走率 ${fleeChance}%）`, "log-warn");
+      enemyAttack(state, { incomingMultiplier: 1.15 });
+      resolveTurnEnd(state);
+      render();
+    }
+
+    // ==========================================
+    // 5. ルート進行・先制発見・描画
+    // ==========================================
+    function startNewGame() {
+      state = createInitialState();
+      document.getElementById("log-window").innerHTML = "";
+      helpers.addLog(`到達度 ${formatProgress(GOAL_PROGRESS)} の最奥を目指そう。`, "log-system");
+      helpers.addLog("進むルートを選ぶか、確保した休息ポイントで体力を整えよう。", "log-system");
+      render();
+    }
+
+    function selectRoute(route) {
+      if (state.mode !== "route_select") return;
+      state.campAvailable = false;
+      adjustProgress(state, route.progressDelta);
+
+      helpers.addLog(`--- ${route.label}（到達度 ${formatProgress(state.progress)} / ${formatProgress(GOAL_PROGRESS)}） ---`, "log-system");
+      helpers.addLog(route.logText);
+
+      if (route.leavesCamp) {
+        state.campAvailable = true;
+        helpers.addLog("目印を残した場所を「休息ポイント」として利用できます。", "log-heal");
+      }
+
+      if (state.progress >= GOAL_PROGRESS) {
+        state.mode = "clear";
+        helpers.addLog("ついに最奥の目的地に到達した！探索成功！", "log-heal");
+        render();
+        return;
+      }
+
+      if (Math.random() < route.encounterChance) {
+        const enemyTpl = ENEMIES[Math.floor(Math.random() * ENEMIES.length)];
+        const encounterType = rollEncounterType(state);
+
+        if (encounterType === "spotted") {
+          beginBattle(state, enemyTpl, "spotted_choice");
+          helpers.addLog(`【先制発見】${enemyTpl.name}の気配を先に察知した！どう対処する？`, "log-heal");
+        } else if (encounterType === "ambushed") {
+          beginBattle(state, enemyTpl, "ambush");
+          helpers.addLog(`【奇襲】${enemyTpl.ambushText}`, "log-damage");
+        } else {
+          beginBattle(state, enemyTpl, "battle");
+          helpers.addLog(`【遭遇】${enemyTpl.name}と鉢合わせた！`, "log-warn");
+        }
+      } else {
+        helpers.addLog("敵には遭遇せず、静かに先へ進めた。", "log-system");
+      }
+
+      render();
+    }
+
+    function useCampRest() {
+      if (!state.campAvailable || state.mode !== "route_select") return;
+      helpers.addLog("目印を残した安全な休息ポイントで腰を下ろし、休息をとった。", "log-system");
+      helpers.healPlayer(10);
+      state.campAvailable = false;
+      render();
+    }
+
+    function chooseSpottedAmbush() {
+      const enemy = state.currentEnemy;
+      const chance = Math.min(95, 70 + state.dex * 2);
+      if (Math.random() * 100 < chance) {
+        const dmg = state.atk + 3;
+        enemy.hp = Math.max(1, enemy.hp - dmg);
+        helpers.addLog(`気づかれずに待ち伏せ攻撃！${enemy.name}に ${dmg} の先制ダメージ！`, "log-heal");
+      } else {
+        helpers.addLog("足音が漏れて気づかれてしまった！", "log-warn");
+      }
+      state.mode = "battle";
+      render();
+    }
+
+    function chooseSpottedTrap() {
+      const enemy = state.currentEnemy;
+      enemy.hp = Math.max(1, enemy.hp - 4);
+      enemy.atk = Math.max(1, enemy.atk - 1);
+      helpers.addLog(`素早く簡易の罠を仕掛けた！${enemy.name}に 4 ダメージを与え、攻撃力を 1 下げた。`, "log-heal");
+      state.mode = "battle";
+      render();
+    }
+
+    function chooseSpottedBypass() {
+      const enemy = state.currentEnemy;
+      const bypassChance = Math.min(95, 65 + state.dex * 3);
+      if (Math.random() * 100 < bypassChance) {
+        helpers.addLog(`気配を殺し、${enemy.name}をやり過ごすことに成功した！`, "log-heal");
+        state.currentEnemy = null;
+        state.battleTurn = 0;
+        state.mode = "route_select";
+      } else {
+        helpers.addLog(`やり過ごそうとしたが、${enemy.name}に気づかれてしまった！`, "log-warn");
+        state.mode = "battle";
+      }
+      render();
+    }
+
+    function renderStatus() {
+      document.getElementById("stat-progress").textContent = formatProgress(state.progress);
+      document.getElementById("stat-goal").textContent = formatProgress(GOAL_PROGRESS);
+      document.getElementById("stat-turn").textContent =
+        state.currentEnemy ? `${state.battleTurn} / ${MAX_BATTLE_TURNS}` : "-";
+      document.getElementById("stat-camp").textContent = state.campAvailable ? "利用可能" : "なし";
+
+      const hpEl = document.getElementById("stat-hp");
+      hpEl.textContent = state.hp;
+      const ratio = state.hp / state.maxHp;
+      hpEl.className = ratio <= 0.3 ? "hp-low" : ratio <= 0.6 ? "hp-mid" : "hp-high";
+
+      document.getElementById("stat-max-hp").textContent = state.maxHp;
+      document.getElementById("stat-atk").textContent = state.atk;
+      document.getElementById("stat-dex").textContent = state.dex;
+
+      const banner = document.getElementById("enemy-banner");
+      if (state.currentEnemy) {
+        const e = state.currentEnemy;
+        banner.classList.remove("hidden");
+        banner.innerHTML = `
+          <div><strong>${e.name}</strong>（HP: <strong>${e.hp}</strong> / ${e.maxHp} ／ 守備: ${e.def}）</div>
+          <div>${e.exposed ? `<span class="exposed-badge">隙を発見済み</span>` : `<span>観察で隙を狙える</span>`}</div>
+        `;
+      } else {
+        banner.classList.add("hidden");
+        banner.innerHTML = "";
+      }
+    }
+
+    function addCommandButton(panel, label, subLabel, onClick, { disabled = false, span2 = false } = {}) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.disabled = disabled;
+      if (span2) btn.classList.add("btn-span-2");
+
+      const titleSpan = document.createElement("span");
+      titleSpan.textContent = label;
+      btn.appendChild(titleSpan);
+
+      if (subLabel) {
+        const subSpan = document.createElement("span");
+        subSpan.className = "btn-sub";
+        subSpan.textContent = subLabel;
+        btn.appendChild(subSpan);
+      }
+
+      btn.addEventListener("click", onClick);
+      panel.appendChild(btn);
+    }
+
+    function renderCommands() {
+      const panel = document.getElementById("command-panel");
+      panel.innerHTML = "";
+
+      if (state.mode === "route_select") {
+        ROUTES.forEach((route) => {
+          addCommandButton(panel, route.label, route.subLabel, () => selectRoute(route));
+        });
+        addCommandButton(
+          panel,
+          "休息ポイントで休む",
+          state.campAvailable ? "HPを 10 回復（1回使用可能）" : "「目印を残しながら進む」で設営可能",
+          useCampRest,
+          { disabled: !state.campAvailable }
+        );
+      } else if (state.mode === "spotted_choice") {
+        addCommandButton(panel, "待ち伏せ攻撃", "先制で大ダメージを狙う", chooseSpottedAmbush);
+        addCommandButton(panel, "罠を仕掛ける", "敵HP -4・攻撃力 -1", chooseSpottedTrap);
+        addCommandButton(panel, "やり過ごす", "戦闘を回避してルート選択へ", chooseSpottedBypass, { span2: true });
+      } else if (state.mode === "ambush") {
+        addCommandButton(panel, "咄嗟の防御", "被ダメージを大幅軽減して耐える", actionAmbushGuard);
+        addCommandButton(panel, "回避して離脱", "成功時にそのまま戦場から逃げる", actionAmbushEvade);
+      } else if (state.mode === "battle") {
+        const gapActive = Boolean(state.currentEnemy?.exposed);
+        const penalty = state.currentEnemy?.retreatPenalty ?? 1.0;
+
+        addCommandButton(
+          panel,
+          "1. 敵を観察",
+          "攻撃しない・隙を見抜くと強化攻撃が解禁",
+          actionObserve
+        );
+        addCommandButton(
+          panel,
+          gapActive ? "2. 隙を狙って攻撃（強化中！）" : "2. 積極的に攻撃",
+          gapActive
+            ? "見抜いた隙を突く高威力3連撃・回避されにくい"
+            : "2連撃＆火力増／被ダメ増・守備が高い敵に避けられやすい",
+          actionAggressiveAttack
+        );
+        addCommandButton(
+          panel,
+          "3. 守備を優先し、隙をついて反撃",
+          gapActive
+            ? "被ダメ大幅減＋観察済みの隙を突く鋭い一撃"
+            : "被ダメ大幅減＋控えめな反撃",
+          actionDefensiveCounter
+        );
+        addCommandButton(
+          panel,
+          "4. 逃げる",
+          `成功時に到達度 -${formatProgress(penalty)}`,
+          actionFlee
+        );
+      } else if (state.mode === "gameover" || state.mode === "clear") {
+        addCommandButton(panel, "もう一度遊ぶ", "初期状態から新しく開始する", startNewGame, { span2: true });
+      }
+    }
+
+    function render() {
+      renderStatus();
+      renderCommands();
+    }
+
+    document.getElementById("btn-save").addEventListener("click", () => {
+      const res = saveGame(state);
+      if (res.ok) {
+        helpers.addLog(`状態をセーブしました（到達度 ${formatProgress(state.progress)} / HP ${state.hp}）。`, "log-system");
+      } else {
+        helpers.addLog("セーブに失敗しました。", "log-warn");
+      }
+    });
+
+    document.getElementById("btn-load").addEventListener("click", () => {
+      const saved = loadGame();
+      if (!saved) {
+        helpers.addLog("セーブデータが見つかりません。", "log-system");
+        return;
+      }
+      const base = createInitialState();
+      const d = saved.data;
+      state = {
+        ...base,
+        progress: typeof d.progress === "number" ? d.progress : base.progress,
+        hp: typeof d.hp === "number" ? d.hp : base.hp,
+        maxHp: typeof d.maxHp === "number" ? d.maxHp : base.maxHp,
+        atk: typeof d.atk === "number" ? d.atk : base.atk,
+        dex: typeof d.dex === "number" ? d.dex : base.dex,
+        campAvailable: Boolean(d.campAvailable),
+        mode: "route_select",
+        battleTurn: 0,
+        currentEnemy: null,
+        flags: { ...(d.flags || {}) }
+      };
+      document.getElementById("log-window").innerHTML = "";
+      helpers.addLog("セーブデータを読み込み、ルート選択画面から再開しました。", "log-system");
+      render();
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", startNewGame);
+
+    startNewGame();
+  </script>
 </body>
 </html>
